@@ -1,0 +1,14 @@
+{
+    "files.associations": {
+        "litos.h": "c",
+        "device_types.h": "c",
+        "hrtimer.h": "c",
+        "drv_gpio.h": "c",
+        "main.h": "c",
+        "device.h": "c",
+        "drv_serial.h": "c",
+        "pilink_core.h": "c",
+        "board.h": "c",
+        "string.h": "c"
+    }
+}

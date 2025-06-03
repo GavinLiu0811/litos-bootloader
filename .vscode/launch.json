@@ -1,0 +1,22 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Cortex Debug",
+            "type": "cortex-debug",
+            "request": "launch",
+            "servertype": "openocd",
+            "executable": "build/bootloader.elf", // 替换为你的可执行文件路径
+            "configFiles": [
+                "interface/cmsis-dap.cfg",  // 替换为你使用的调试器的配置文件
+                "target/stm32f4x.cfg"       // 替换为你的目标芯片的配置文件
+            ],
+            "cwd": "${workspaceFolder}",
+            "runToEntryPoint": "main",
+            "preLaunchTask": "Build",
+            "svdFile": "${workspaceFolder}/bsp/stm32f405/PeriphDesc.svd", // 替换为芯片对应的 SVD 文件路径
+            "device": "STM32F405",        // 根据你的芯片进行修改
+            "showDevDebugOutput": "none"
+        }
+    ]
+}

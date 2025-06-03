@@ -1,0 +1,14 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "Build",
+            "type": "shell",
+            "command": "./build.sh",  // 替换为你的编译命令，例如：make，cmake，或者其他编译工具链
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            }
+        }
+    ]
+}
