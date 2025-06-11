@@ -95,7 +95,33 @@ enum ioctl_cmd_s{
 };
 
 
+// Flash 操作结构体
+struct flash_program_s {
+    unsigned int addr;           // 目标地址
+    unsigned int data;           // 数据（单字/半字）
+};
 
+// Flash 扇区信息结构体
+struct flash_sector_s {
+    unsigned int addr;           // 扇区起始地址
+    unsigned int size;           // 扇区大小
+};
+
+// Flash 描述结构体
+struct flash_describer_s {
+    unsigned int sector_num;     // 扇区数量
+    struct flash_sector_s *sectors; // 扇区信息数组
+};
+
+// Flash 操作命令
+enum flash_ioctl_cmd_e {
+    FLASH_CTRL_ERASE_SECTOR = 0x01,  // 擦除指定扇区
+    FLASH_CTRL_PROGRAM_WORD,         // 编程一个字
+    FLASH_CTRL_PROGRAM_HALF,         // 编程半个字
+    FLASH_CTRL_LOCK,                 // 锁定 Flash
+    FLASH_CTRL_UNLOCK,               // 解锁 Flash
+    FLASH_CTRL_ERASE_ALL,            // 全片擦除
+};
 
 #ifdef __cplusplus
 }

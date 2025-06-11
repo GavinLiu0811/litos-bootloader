@@ -7,6 +7,10 @@
 #include "pilink/pilink_boot.h"
 #include <string.h>
 
+// 外部声明
+extern struct flash_sector_s stm32f405_sectors[];
+extern struct flash_describer_s stm32f405_desc;
+
 void delay_ms(unsigned int x)
 {
   while(x > 0){
@@ -76,148 +80,247 @@ void pilink_terminal_puts(char *str)
   }
 }
 
-int new_msg = 0; /* 0 - no msg, 1 - new cmd, 2 - new data */
-struct pilink_struct_boot_cmd_s  new_cmd;
-struct pilink_struct_boot_data_s new_data;
+// 全局变量
+static int flash_fd = -1;
+static bool in_bootloader = false;  
 
-void bl_pilink_handler(struct pilink_transceiver_s *xcev, unsigned short type, unsigned char *buf, int length)
+// 处理固件数据包
+static void handle_boot_data(struct pilink_struct_boot_data_s *data)
 {
-  struct pilink_string_s *ptr;
+    // 检查地址对齐
+    if (data->addr & 0x3) {
+        pilink_terminal_puts("Error: Address must be 4-byte aligned\r\n");
+        return;
+    }
 
-  pilink_terminal_puts("pilink package received\r\n");
+    // 写入 Flash
+    struct flash_program_s prog = {
+        .addr = data->addr,
+        .data = data->data
+    };
+    
+    if (lt_dev_ioctl(flash_fd, FLASH_CTRL_PROGRAM_WORD, &prog) < 0) {
+        pilink_terminal_puts("Error: Failed to program flash\r\n");
+        return;
+    }
 
-  if(type == PILINK_TYPE_BOOT_CMD){
-    struct pilink_struct_boot_cmd_s *cmd = (struct pilink_struct_boot_cmd_s *)buf;
-    new_msg = 1;
-    new_cmd = *cmd;
+    // 验证数据
+    unsigned int read_data;
+    if (lt_dev_read(flash_fd, &read_data, sizeof(read_data), data->addr) < 0) {
+        pilink_terminal_puts("Error: Failed to verify data\r\n");
+        return;
+    }
 
-  }else if(type == PILINK_TYPE_BOOT_DATA){
-    struct pilink_struct_boot_data_s *dat = (struct pilink_struct_boot_data_s *)buf;
+    if (read_data != data->data) {
+        pilink_terminal_puts("Error: Data verification failed\r\n");
+        return;
+    }
 
-    new_msg = 2;
-    new_data = *dat;
-  }
+    // 发送确认消息
+    struct pilink_struct_boot_ack_s ack = {
+        .addr = data->addr,
+        .data = read_data,
+    };
+
+    pilink_transceiver_send(&litos_serial_transceiver, PILINK_TYPE_BOOT_ACK, &ack, sizeof(ack));
 }
 
-void bl_put_logo(void)
+// 命令处理函数
+static void handle_boot_cmd(struct pilink_struct_boot_cmd_s *cmd)
 {
-  char *gloader_logo[5]={
-      {"\r\n\r\n   _______   ____  ___   ___  _______\r\n"},
-      {" / ___/ /  / __ \\/ _ | / _ \\/ __/ _ \\ \r\n"},
-      {"/ (_ / /__/ /_/ / __ |/ // / _// , _/\r\n"},
-      {"\\___/____/\\____/_/ |_/____/___/_/|_|\r\n"},
-      {"                                     \r\n\r\n"},
-    }; 
+    in_bootloader = true;
+    
+    switch (cmd->cmd) {
+        case PILINK_TYPE_BOOT_CMD_ABORT_BOOT:
+            pilink_terminal_puts("Aborted\r\n");
+            break;
+            
+        case PILINK_TYPE_BOOT_CMD_STA_UGD:
+            // 打开 Flash 设备
+            if (flash_fd < 0) {
+                flash_fd = lt_dev_open("flash", O_RDWR);
+                if (flash_fd < 0) {
+                    pilink_terminal_puts("Error: Failed to open flash device\r\n");
+                    return;
+                }
+            }
+            
+            // 解锁 Flash
+            if (lt_dev_ioctl(flash_fd, FLASH_CTRL_UNLOCK, NULL) < 0) {
+                pilink_terminal_puts("Error: Failed to unlock flash\r\n");
+                return;
+            }
 
-  for(int i = 0; i < 5;i++){
-    pilink_channel_puts(litos_serial_channel, gloader_logo[i]);
-    delay_ms(50);
-  }
+            struct pilink_struct_boot_ack_s ack = {
+              .addr = 0x00000000,
+              .data = 0x00001234,
+            };
+
+            pilink_transceiver_send(&litos_serial_transceiver, PILINK_TYPE_BOOT_ACK, &ack, sizeof(ack));
+
+            pilink_terminal_puts("Upgrading...\r\n");
+            break;
+        case PILINK_TYPE_BOOT_CMD_END_UGD:
+            // 打开 Flash 设备
+            if (flash_fd > -1) {
+                lt_dev_close(flash_fd);
+                flash_fd = -1;
+            }
+
+            pilink_terminal_puts("Upgraded\r\n");
+            break;
+            
+        case PILINK_TYPE_BOOT_CMD_ERASE:
+            if (flash_fd < 0) {
+                flash_fd = lt_dev_open("flash", O_RDWR);
+                if (flash_fd < 0) {
+                    pilink_terminal_puts("Error: Failed to open flash device\r\n");
+                    return;
+                }
+            }
+            
+            pilink_terminal_puts("Erasing...\r\n");
+            
+            // 执行全片擦除
+            if (lt_dev_ioctl(flash_fd, FLASH_CTRL_ERASE_ALL, NULL) < 0) {
+                pilink_terminal_puts("Error: Failed to erase flash\r\n");
+                return;
+            }
+            
+            pilink_terminal_puts("Erased\r\n");
+            break;
+            
+        case PILINK_TYPE_BOOT_CMD_RESTART:
+            pilink_terminal_puts("Restarting...\r\n");
+            
+            // 关闭所有设备
+            if (flash_fd >= 0) {
+                lt_dev_ioctl(flash_fd, FLASH_CTRL_LOCK, NULL);
+                lt_dev_close(flash_fd);
+                flash_fd = -1;
+            }
+
+            delay_ms(1000);
+            
+            // 系统复位
+            NVIC_SystemReset();
+            while(1); // 等待复位
+            break;
+            
+        default:
+            pilink_terminal_puts("Unknown command\r\n");
+            break;
+    }
 }
 
-enum bl_main_status{
-  BLS_NORMAL_BOOT = 0,
-  BLS_STAY_IN_BL,
-  BLS_ERASE_FLASH,
-  BLS_RESTART,
-  BLS_WAIT_FINFO,
-  BLS_PROGRAM,
-  BLS_JUMP_TO_APP,
-};
+// PiLink 协议处理函数
+void bl_pilink_handler(struct pilink_transceiver_s *transceiver, unsigned short type, void *data, int len)
+{
+    switch (type) {
+        case PILINK_TYPE_BOOT_CMD:
+            if (len == sizeof(struct pilink_struct_boot_cmd_s)) {
+                struct pilink_struct_boot_cmd_s *cmd = (struct pilink_struct_boot_cmd_s *)data;
+                handle_boot_cmd(cmd);
+            }
+            break;
+            
+        case PILINK_TYPE_BOOT_DATA:
+            if (len == sizeof(struct pilink_struct_boot_data_s)) {
+                struct pilink_struct_boot_data_s *boot_data = (struct pilink_struct_boot_data_s *)data;
+                handle_boot_data(boot_data);
+            }
+            break;
+            
+        case PILINK_TYPE_TERMINAL:
+            if (len == sizeof(struct pilink_terminal_data_s)) {
+                struct pilink_terminal_data_s *terminal_data = (struct pilink_terminal_data_s *)data;
+                // 处理终端消息
+                if (terminal_data->msg_len > 0) {
+                    terminal_data->msg[terminal_data->msg_len] = '\0';
+                    pilink_terminal_puts(terminal_data->msg);
+                }
+            }
+            break;
+            
+        default:
+            break;
+    }
+}
 
 int main(void)
 {
-  board_initialize();
+    // 初始化板级硬件
+    board_initialize();
+    
+    // 初始化串口
+    pilink_transceiver_init(&litos_serial_transceiver, 0x01, &litos_serial_channel, bl_pilink_handler);
+    
+    // 打印启动信息
+    //bl_put_logo();
+    pilink_terminal_puts("System initialized\r\n");
+    pilink_terminal_puts("Waiting for command...\r\n");
 
-  int gpio_fd = lt_dev_open("gpio", O_RDWR);
+        // 初始化 LED
+    int gpio_fd = lt_dev_open("gpio", O_RDWR);
+    struct gpio_info_s led1 = {.pin = 5, .mode = GPIO_MODE_OUTPUT, .status = 0};
+    struct gpio_info_s led2 = {.pin = 6, .mode = GPIO_MODE_OUTPUT, .status = 0};
 
-  pilink_transceiver_init(&litos_serial_transceiver, 0x01, &litos_serial_channel, bl_pilink_handler);  
+    lt_dev_ioctl(gpio_fd, LT_DEVICE_CTRL_CONFIG, &led1);
+    lt_dev_ioctl(gpio_fd, LT_DEVICE_CTRL_CONFIG, &led2);
+    lt_dev_write(gpio_fd, &led1, sizeof(led1), 0);
+    lt_dev_write(gpio_fd, &led2, sizeof(led2), 0);
+    
+    // 初始化变量
+    int main_counter = 0;
+    int waiting_time = 15000;  // 5秒等待时间
+    int jump_failed = 0;
 
-  struct gpio_info_s led1 = {.pin = 11, .mode = GPIO_MODE_OUTPUT, .status = 0};
+    // 主循环
+    while(1) {
+        // 运行通信协议
+        pilink_transceiver_run(&litos_serial_transceiver);
+        
+        // 等待时间计数
+        if (!in_bootloader) {
+            if (main_counter % 1000 == 0) {  // 每秒更新一次
+                pilink_terminal_puts(" . ");
+                waiting_time -= 1000;
+                
+                if (waiting_time <= 0) {
+                    // 跳转到应用程序
+                    pilink_terminal_puts("No command received, jumping to application...\r\n");
+                    litos_serial_deinit(&litos_serial_channel);
+                    
+                    if (board_jump_to_app() < 0) {
+                        pilink_terminal_puts("Failed to jump to application!\r\n");
+                        pilink_terminal_puts("Please download the application first!\r\n");
+                        in_bootloader = true;  // 失败后进入 bootloader 模式
+                        jump_failed = 1;
+                    }
+                }
+            }
 
-  lt_dev_ioctl(gpio_fd, LT_DEVICE_CTRL_CONFIG ,&led1);
-  lt_dev_write(gpio_fd, &led1, sizeof(led1), 0);
-  bl_put_logo();
+            led1.status = (main_counter % 500) < 250 ? 1 : 0; 
+            led2.status = 1;  
 
-  enum bl_main_status main_status = BLS_NORMAL_BOOT;
+            lt_dev_write(gpio_fd, &led1, sizeof(led1), 0);
+            lt_dev_write(gpio_fd, &led2, sizeof(led2), 0);
+        }else{
+            led1.status = (main_counter % 250) < 125 ? 1 : 0;
+            led2.status =  1;
 
-  int jump_result = 0;
-  int main_counter = 0;
-  int waiting_time = 8000; // 1 = 1ms
-
-  while(1){
-    main_counter++;
-    pilink_transceiver_run(&litos_serial_transceiver);
-
-    switch(main_status){
-      case BLS_NORMAL_BOOT:
-        waiting_time--;
-        if(main_counter % 500 == 0){
-          char time[5] = "[0]\r\n";
-          pilink_channel_puts(litos_serial_channel, "[GLBootloader]Waiting for command.... ");
-          time[1] = '0' + waiting_time/1000;
-          pilink_channel_puts(litos_serial_channel, time);
+            lt_dev_write(gpio_fd, &led1, sizeof(led1), 0);
+            lt_dev_write(gpio_fd, &led2, sizeof(led2), 0);
         }
 
-        if(main_counter % 100 == 0){
-          if(led1.status  > 200){
-            led1.status = 0;
-          }else if(led1.status < 20){
-            led1.status = 250;
-          }
-          lt_dev_write(gpio_fd, &led1, sizeof(led1), 0);
+        if(jump_failed > 0){
+          led2.status = 0;
+        }else{
+          led2.status = 1;
         }
 
-        if(waiting_time < 1){
-          main_status = BLS_JUMP_TO_APP;
-        }
-
-        if(new_msg == 1){
-          if(new_cmd.cmd == PILINK_TYPE_BOOT_CMD_ABORT_BOOT){
-            main_status = BLS_STAY_IN_BL;
-          }
-        }
-        break;
-
-      case BLS_STAY_IN_BL:
-        if(main_counter % 200 == 0){
-          if(led1.status  > 200){
-            led1.status = 0;
-          }else if(led1.status < 20){
-            led1.status = 250;
-          }
-          lt_dev_write(gpio_fd, &led1, sizeof(led1), 0);
-        }
-
-        break;
-
-      case BLS_ERASE_FLASH:
-
-        break;
-
-      case BLS_RESTART:
-
-        break;
-
-      case BLS_PROGRAM:
-        break;
-
-      case BLS_JUMP_TO_APP:
-        litos_serial_deinit(&litos_serial_channel);
-        jump_result = board_jump_to_app();
-
-        if(jump_result < 0){
-          litos_serial_init(&litos_serial_channel);
-          pilink_channel_puts(litos_serial_channel, "Failed to startup the application!\r\n");
-          pilink_channel_puts(litos_serial_channel, "Please download the application to board first!\r\n");
-          main_status = BLS_STAY_IN_BL;
-        }
-        break;
-
-      default:
-        break;
+        
+        main_counter++;
+        delay_ms(1);
     }
-
-    delay_ms(1);
-  }
 }
