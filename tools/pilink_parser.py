@@ -188,6 +188,9 @@ class pilink_udp_parser:
 
     def set_port(self, addr, local_port):
         try:
+            if self.udp_sock is not None:
+                self.udp_sock.close()
+                self.udp_sock = None
             self.udp_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
             self.udp_sock.bind((addr, local_port))
             self.udp_sock.setblocking(False)

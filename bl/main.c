@@ -84,6 +84,11 @@ void pilink_terminal_puts(char *str)
 static int flash_fd = -1;
 static bool in_bootloader = false;  
 
+int main_counter = 0;
+
+struct gpio_info_s led1 = {.pin = 5, .mode = GPIO_MODE_OUTPUT, .status = 0};
+struct gpio_info_s led2 = {.pin = 6, .mode = GPIO_MODE_OUTPUT, .status = 0};
+
 // 处理固件数据包
 static void handle_boot_data(struct pilink_struct_boot_data_s *data)
 {
@@ -129,6 +134,8 @@ static void handle_boot_data(struct pilink_struct_boot_data_s *data)
 static void handle_boot_cmd(struct pilink_struct_boot_cmd_s *cmd)
 {
     in_bootloader = true;
+
+    pilink_terminal_puts("CMD\r\n");
     
     switch (cmd->cmd) {
         case PILINK_TYPE_BOOT_CMD_ABORT_BOOT:
@@ -216,6 +223,11 @@ static void handle_boot_cmd(struct pilink_struct_boot_cmd_s *cmd)
 // PiLink 协议处理函数
 void bl_pilink_handler(struct pilink_transceiver_s *transceiver, unsigned short type, void *data, int len)
 {
+    if(led2.status != 0){
+        led2.status = 0;
+    }else{
+        led2.status = 200;
+    }
     switch (type) {
         case PILINK_TYPE_BOOT_CMD:
             if (len == sizeof(struct pilink_struct_boot_cmd_s)) {
@@ -262,8 +274,6 @@ int main(void)
 
         // 初始化 LED
     int gpio_fd = lt_dev_open("gpio", O_RDWR);
-    struct gpio_info_s led1 = {.pin = 5, .mode = GPIO_MODE_OUTPUT, .status = 0};
-    struct gpio_info_s led2 = {.pin = 6, .mode = GPIO_MODE_OUTPUT, .status = 0};
 
     lt_dev_ioctl(gpio_fd, LT_DEVICE_CTRL_CONFIG, &led1);
     lt_dev_ioctl(gpio_fd, LT_DEVICE_CTRL_CONFIG, &led2);
@@ -271,7 +281,7 @@ int main(void)
     lt_dev_write(gpio_fd, &led2, sizeof(led2), 0);
     
     // 初始化变量
-    int main_counter = 0;
+    
     int waiting_time = 15000;  // 5秒等待时间
     int jump_failed = 0;
 
@@ -279,17 +289,16 @@ int main(void)
     while(1) {
         // 运行通信协议
         pilink_transceiver_run(&litos_serial_transceiver);
-        
+    
         // 等待时间计数
         if (!in_bootloader) {
             if (main_counter % 1000 == 0) {  // 每秒更新一次
-                pilink_terminal_puts(" . ");
+                pilink_terminal_puts(".");
                 waiting_time -= 1000;
                 
                 if (waiting_time <= 0) {
                     // 跳转到应用程序
                     pilink_terminal_puts("No command received, jumping to application...\r\n");
-                    litos_serial_deinit(&litos_serial_channel);
                     
                     if (board_jump_to_app() < 0) {
                         pilink_terminal_puts("Failed to jump to application!\r\n");
@@ -300,25 +309,13 @@ int main(void)
                 }
             }
 
-            led1.status = (main_counter % 500) < 250 ? 1 : 0; 
-            led2.status = 1;  
-
-            lt_dev_write(gpio_fd, &led1, sizeof(led1), 0);
-            lt_dev_write(gpio_fd, &led2, sizeof(led2), 0);
+            led1.status = (main_counter % 200) < 100 ? 1 : 0; 
         }else{
-            led1.status = (main_counter % 250) < 125 ? 1 : 0;
-            led2.status =  1;
-
-            lt_dev_write(gpio_fd, &led1, sizeof(led1), 0);
-            lt_dev_write(gpio_fd, &led2, sizeof(led2), 0);
+            led1.status = (main_counter % 800) < 400 ? 1 : 0;
         }
 
-        if(jump_failed > 0){
-          led2.status = 0;
-        }else{
-          led2.status = 1;
-        }
-
+        lt_dev_write(gpio_fd, &led2, sizeof(led2), 0);
+        lt_dev_write(gpio_fd, &led1, sizeof(led1), 0);
         
         main_counter++;
         delay_ms(1);
