@@ -105,6 +105,12 @@ struct pilink_ack_s{
     unsigned int  param[6];
 };
 
+struct pilink_heartbeat_s{
+    unsigned long long timestamp;
+    unsigned int  board_id;
+    unsigned int  status;
+};
+
 struct pilink_terminal_data_s{
     unsigned long long timestamp;
     unsigned short cmd;
@@ -144,10 +150,12 @@ int             pilink_string_set(struct pilink_string_s *str, char *s);
 #define PILINK_CLASS_BOOT             0x4000
 
 
+
 #define PILINK_TYPE_FLOAT             (PILINK_CLASS_CORE + 0x001)
 #define PILINK_TYPE_INT               (PILINK_CLASS_CORE + 0x002)
 #define PILINK_TYPE_STRING            (PILINK_CLASS_CORE + 0x003)
 #define PILINK_TYPE_TERMINAL          (PILINK_CLASS_CORE + 0x004)
+#define PILINK_TYPE_HEARBEAT          (PILINK_CLASS_CORE + 0x555)
 #define PILINK_TYPE_ACK               (PILINK_CLASS_CORE + 0xFFF)
 
 #endif

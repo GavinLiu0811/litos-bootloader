@@ -130,6 +130,10 @@ void flash_delay(unsigned int x)
   }
 }
 
+static void flash_clear_flags(void) {
+    FLASH->SR = FLASH_FLAG_EOP | FLASH_FLAG_OPERR | FLASH_FLAG_WRPERR |
+                FLASH_FLAG_PGAERR | FLASH_FLAG_PGPERR | FLASH_FLAG_PGSERR;
+}
 
 flash_status_e flash_get_status(void)
 {
@@ -207,6 +211,13 @@ flash_status_e flash_erase_sector(uint32_t FLASH_Sector, uint8_t VoltageRange)
   uint32_t tmp_psize = 0x0;
   flash_status_e status = FLASH_COMPLETE;
 
+  status = flash_wait();
+  if(status != FLASH_COMPLETE)
+  {
+    return status; // 如果等待操作失败，直接返回状态
+  }
+  flash_clear_flags(); 
+
   if(VoltageRange == VoltageRange_1)
   {
      tmp_psize = FLASH_PSIZE_BYTE;
@@ -250,6 +261,9 @@ flash_status_e flash_erase_sector(uint32_t FLASH_Sector, uint8_t VoltageRange)
 flash_status_e flash_program_byte(uint32_t Address, uint8_t Data)
 {
   flash_status_e status = FLASH_COMPLETE;
+
+  if(Address & 0x3) return FLASH_ERROR_PROGRAM; // 地址未对齐
+  flash_clear_flags();
 
   /* Wait for last operation to be completed */
   status = flash_wait();
@@ -348,7 +362,8 @@ static int32_t flash_init(struct lt_dev_s *dev)
 
 static int32_t flash_open(struct lt_dev_s *dev, uint16_t flag)
 {
-    flash_ll_lock(); 
+    flash_ll_unlock(); 
+    flash_delay(100);
     return 0;
 }
 
@@ -357,7 +372,7 @@ static int32_t flash_ioctl(struct lt_dev_s *dev, uint32_t cmd, void *arg)
 {
     struct flash_program_s *prog;
     int ret = 0;
-    uint32_t sector;
+    struct flash_sector_s *sector;
     struct flash_describer_s *desc = (struct flash_describer_s *)dev->priv_data;
 
     switch(cmd) {
@@ -370,10 +385,19 @@ static int32_t flash_ioctl(struct lt_dev_s *dev, uint32_t cmd, void *arg)
             break;
 
         case FLASH_CTRL_ERASE_SECTOR:
-            sector = *(uint32_t *)arg;
-            ret = flash_erase_sector(sector, VoltageRange_3);
-            break;
+            sector =  (struct flash_sector_s *)arg;
+            if(sector != NULL){
+              for(int i = 0; i < desc->sector_num; i++){
+                if(desc->sectors[i].addr == sector->addr){
+                  ret = flash_erase_sector(i, VoltageRange_3);
+                  break;
+                }
+              }
+            }else{
+              ret = -1;
+            }
 
+            break;
         case FLASH_CTRL_ERASE_ALL:
             // 解锁 Flash
             flash_ll_unlock();
