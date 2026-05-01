@@ -27,24 +27,25 @@ struct stm32f4xx_gpio_s gpio_list[16] = {
     
 };
 
-static int stm32f4xx_gpio_init(struct lt_dev_s *dev)
+static int32_t stm32f4xx_gpio_init(struct lt_dev_s *dev)
 {
 	return 0;
 }
 
-static int stm32f4xx_gpio_open(struct lt_dev_s *dev, uint16_t flag)
-{
-
-	return 0;
-}
-
-static int32_t  stm32f4xx_gpio_read(struct lt_dev_s *dev, void *buffer, int size,int pos)
+static int32_t stm32f4xx_gpio_open(struct lt_dev_s *dev, uint16_t flag)
 {
 
 	return 0;
 }
 
-static int32_t  stm32f4xx_gpio_write(struct lt_dev_s *dev, void *buffer, int size,int pos)
+
+static int32_t  stm32f4xx_gpio_read(struct lt_dev_s *dev, void *buffer, int32_t size,int32_t pos)
+{
+
+	return 0;
+}
+
+static int32_t  stm32f4xx_gpio_write(struct lt_dev_s *dev, const void *buffer, int32_t size,int32_t pos)
 {
     struct gpio_info_s *info = (struct gpio_info_s *)buffer;
 
@@ -67,7 +68,7 @@ static int32_t  stm32f4xx_gpio_write(struct lt_dev_s *dev, void *buffer, int siz
 	return 0;
 }
 
-static int32_t  stm32f4xx_gpio_ioctl(struct lt_dev_s *dev, uint8_t cmd, void *args)
+static int32_t  stm32f4xx_gpio_ioctl(struct lt_dev_s *dev, uint32_t cmd, void *args)
 {
     struct gpio_info_s *info = (struct gpio_info_s *)args;
     LL_GPIO_InitTypeDef GPIO_InitStruct = {0};
@@ -106,7 +107,7 @@ static int32_t  stm32f4xx_gpio_ioctl(struct lt_dev_s *dev, uint8_t cmd, void *ar
 
 struct lt_dev_s stm32f4xx_gpio_dev;
 
-int stm32f4xx_gpio_register(void)
+int32_t stm32f4xx_gpio_register(void)
 {
 	stm32f4xx_gpio_dev.init  = stm32f4xx_gpio_init;
     stm32f4xx_gpio_dev.open  = stm32f4xx_gpio_open;

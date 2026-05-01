@@ -140,7 +140,7 @@ int board_jump_to_app(void)
 
   board_deinit();
 
-  SCB->VTOR = vec_base;
+  SCB->VTOR = (uint32_t)vec_base;
   board_do_jump(app_base[0], app_base[1]);
   return 0;
 }

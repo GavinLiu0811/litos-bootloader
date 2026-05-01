@@ -31,7 +31,7 @@ void delay_ms(unsigned int x)
 
 int board_jump_to_app(void);
 
-int litos_serial_init(struct pilink_channel_s *ch)
+int litos_serial1_init(struct pilink_channel_s *ch)
 {
   ch->device = lt_dev_open("ttyS1", O_RDWR | LT_DEVICE_FLAG_INT_TX | LT_DEVICE_FLAG_INT_RX);
 
@@ -43,33 +43,62 @@ int litos_serial_init(struct pilink_channel_s *ch)
   return 0;
 }
 
-int litos_serial_deinit(struct pilink_channel_s *ch)
+int litos_serial1_deinit(struct pilink_channel_s *ch)
 {
   lt_dev_close(ch->device);
 }
 
-int litos_serial_recv(struct pilink_channel_s *ch, unsigned char *buf, int len)
+int litos_serial1_recv(struct pilink_channel_s *ch, unsigned char *buf, int len)
 {
   return lt_dev_read(ch->device, buf, len, 0);
 }
-int litos_serial_send(struct pilink_channel_s *ch, unsigned char *buf, int len)
+int litos_serial1_send(struct pilink_channel_s *ch, unsigned char *buf, int len)
 {
   return lt_dev_write(ch->device, buf, len, 0);
 }
 
-struct pilink_channel_s     litos_serial_channel = {.init = litos_serial_init, 
-                                                    .recv = litos_serial_recv, 
-                                                    .send = litos_serial_send,
-                                                    .deinit = litos_serial_deinit};
+struct pilink_channel_s     litos_serial1_channel = {.init = litos_serial1_init, 
+                                                    .recv = litos_serial1_recv, 
+                                                    .send = litos_serial1_send,
+                                                    .deinit = litos_serial1_deinit};
 
-struct pilink_transceiver_s litos_serial_transceiver;
+struct pilink_transceiver_s litos_serial1_transceiver;
 
-void pilink_channel_puts(struct pilink_channel_s ch, char *str)
+
+
+int litos_serial6_init(struct pilink_channel_s *ch)
 {
-  int len = strlen(str);
+  ch->device = lt_dev_open("ttyS6", O_RDWR | LT_DEVICE_FLAG_INT_TX | LT_DEVICE_FLAG_INT_RX);
 
-  lt_dev_write(ch.device, str, len, 0);
+  if(ch->device > -1){
+    struct lt_serial_cfg_s cfg = serial_default_cfg;
+    cfg.buad_rate = 115200;
+    lt_dev_ioctl(ch->device, LT_DEVICE_CTRL_CONFIG, &cfg);
+  }
+  return 0;
 }
+
+int litos_serial6_deinit(struct pilink_channel_s *ch)
+{
+  lt_dev_close(ch->device);
+}
+
+int litos_serial6_recv(struct pilink_channel_s *ch, unsigned char *buf, int len)
+{
+  return lt_dev_read(ch->device, buf, len, 0);
+}
+int litos_serial6_send(struct pilink_channel_s *ch, unsigned char *buf, int len)
+{
+  return lt_dev_write(ch->device, buf, len, 0);
+}
+
+struct pilink_channel_s     litos_serial6_channel = {.init = litos_serial6_init, 
+                                                    .recv = litos_serial6_recv, 
+                                                    .send = litos_serial6_send,
+                                                    .deinit = litos_serial6_deinit};
+
+struct pilink_transceiver_s litos_serial6_transceiver;
+
 
 void pilink_terminal_puts(char *str)
 {
@@ -86,10 +115,10 @@ void pilink_terminal_puts(char *str)
   }
 
   if(terminal_data.msg_len > 0){
-    pilink_transceiver_send(&litos_serial_transceiver, PILINK_TYPE_TERMINAL, &terminal_data, sizeof(terminal_data));
+    pilink_transceiver_send(&litos_serial1_transceiver, PILINK_TYPE_TERMINAL, (unsigned char *)&terminal_data, sizeof(terminal_data));
+    pilink_transceiver_send(&litos_serial6_transceiver, PILINK_TYPE_TERMINAL, (unsigned char *)&terminal_data, sizeof(terminal_data));
   }
 }
-
 
 static bool new_cmd_received  = false;  
 static bool new_data_received = false;  
@@ -170,9 +199,11 @@ static void handle_boot_data(int fd, struct pilink_boot_data_s *data)
         .data = read_data,
     };
 
-    pilink_transceiver_send(&litos_serial_transceiver, PILINK_BOOT_ACK, &ack, sizeof(ack));
+    pilink_transceiver_send(&litos_serial1_transceiver, PILINK_BOOT_ACK, (unsigned char *)&ack, sizeof(ack));
+    pilink_transceiver_send(&litos_serial6_transceiver, PILINK_BOOT_ACK, (unsigned char *)&ack, sizeof(ack));
 }
 
+void board_initialize(void);
 
 int main(void)
 {
@@ -180,8 +211,9 @@ int main(void)
     board_initialize();
     
     // 初始化串口
-    pilink_transceiver_init(&litos_serial_transceiver, 0x01, &litos_serial_channel, bl_pilink_handler);
-    
+    pilink_transceiver_init(&litos_serial1_transceiver, 0x01, &litos_serial1_channel, (pilink_transceiver_callback_t)bl_pilink_handler);
+    pilink_transceiver_init(&litos_serial6_transceiver, 0x01, &litos_serial6_channel, (pilink_transceiver_callback_t)bl_pilink_handler);
+
     // 打印启动信息
     //bl_put_logo();
     pilink_terminal_puts("System initialized\r\n");
@@ -219,7 +251,7 @@ int main(void)
                 
             if (waiting_time <= 0) {
                 // 跳转到应用程序
-                pilink_terminal_puts("No command received, jumping to application...\r\n");
+                pilink_terminal_puts("\r\nNo command received, jumping to application...\r\n");
                 delay_ms(200);
                 if (board_jump_to_app() < 0) {
                     pilink_terminal_puts("Failed to jump to application!\r\n");
@@ -264,7 +296,8 @@ int main(void)
 
                     for(int i = 0; i < 10; i++){
                         main_status.status == PILINK_BOOT_STA_RESTARTING;
-                        pilink_transceiver_send(&litos_serial_transceiver, PILINK_BOOT_STATUS, &main_status, sizeof(main_status));
+                        pilink_transceiver_send(&litos_serial1_transceiver, PILINK_BOOT_STATUS, (unsigned char *)&main_status, sizeof(main_status));
+                        pilink_transceiver_send(&litos_serial6_transceiver, PILINK_BOOT_STATUS, (unsigned char *)&main_status, sizeof(main_status));
                         delay_ms(20);
                     }
                     pilink_terminal_puts("Restarting system...\r\n");
@@ -326,7 +359,8 @@ int main(void)
                     msg[22] = '0' + i;  // 更新 sector 索引
                     pilink_terminal_puts(msg);
                     delay_ms(100);
-                    pilink_transceiver_send(&litos_serial_transceiver, PILINK_BOOT_STATUS, &main_status, sizeof(main_status));
+                    pilink_transceiver_send(&litos_serial1_transceiver, PILINK_BOOT_STATUS, (unsigned char *)&main_status, sizeof(main_status));
+                    pilink_transceiver_send(&litos_serial6_transceiver, PILINK_BOOT_STATUS, (unsigned char *)&main_status, sizeof(main_status));
                     if (lt_dev_ioctl(flash_fd, FLASH_CTRL_ERASE_SECTOR, &(stm32f405_app_sectors[i])) < 0) {
                         pilink_terminal_puts("Error: Failed to erase flash\r\n");
                         erased = false;
@@ -344,7 +378,8 @@ int main(void)
 
                 for(int i = 0; i < 10; i++){
                     main_status.status = PILINK_BOOT_STA_IDLE;
-                    pilink_transceiver_send(&litos_serial_transceiver, PILINK_BOOT_STATUS, &main_status, sizeof(main_status));
+                    pilink_transceiver_send(&litos_serial1_transceiver, PILINK_BOOT_STATUS, (unsigned char *)&main_status, sizeof(main_status));
+                    pilink_transceiver_send(&litos_serial6_transceiver, PILINK_BOOT_STATUS, (unsigned char *)&main_status, sizeof(main_status));
                     delay_ms(20);
                 }
             }
@@ -377,15 +412,17 @@ int main(void)
             break;
         }
 
-        lt_dev_write(gpio_fd, &led2, sizeof(led2), 0);
         lt_dev_write(gpio_fd, &led1, sizeof(led1), 0);
+        lt_dev_write(gpio_fd, &led2, sizeof(led2), 0);
 
         if(main_counter % 100 == 0){
-            pilink_transceiver_send(&litos_serial_transceiver, PILINK_BOOT_STATUS, &main_status, sizeof(main_status));
+            pilink_transceiver_send(&litos_serial1_transceiver, PILINK_BOOT_STATUS, (unsigned char *)&main_status, sizeof(main_status));
+            pilink_transceiver_send(&litos_serial6_transceiver, PILINK_BOOT_STATUS, (unsigned char *)&main_status, sizeof(main_status));
         }
 
         // 运行通信协议
-        pilink_transceiver_run(&litos_serial_transceiver);
+        pilink_transceiver_run(&litos_serial1_transceiver);
+        pilink_transceiver_run(&litos_serial6_transceiver);
 
         delay_ms(1);
     }

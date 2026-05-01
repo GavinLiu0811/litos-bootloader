@@ -1,4 +1,5 @@
 #include "pilink_core.h"
+#include <string.h>
 
 void pilink_handler_init(struct pilink_handler_s *handler)
 {
@@ -239,7 +240,10 @@ int pilink_string_set(struct pilink_string_s *str, char *s)
     if(str->len > (PILINK_HANDLER_BUFFER_LENGTH / 4)){
         str->len = (PILINK_HANDLER_BUFFER_LENGTH / 4);
     }
-    strncpy(str->msg, s, str->len);
+
+    for(int i = 0; i < str->len; i++){
+        str->msg[i] = s[i];
+    }
 
     return str->len;
 }
