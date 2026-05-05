@@ -432,6 +432,18 @@ static int32_t flash_ioctl(struct lt_dev_s *dev, uint32_t cmd, void *arg)
             ret = flash_program_word(prog->addr & 0xFFFFFFFC, current_word);
             break;
 
+        case FLASH_CTRL_GET_DESC:
+            {
+                struct flash_describer_s *out = (struct flash_describer_s *)arg;
+                if (out != NULL) {
+                    *out = stm32f405_desc;
+                    ret = 0;
+                } else {
+                    ret = -1;
+                }
+            }
+            break;
+
         default:
             ret = -1;
             break;

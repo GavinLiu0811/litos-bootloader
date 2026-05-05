@@ -6,21 +6,6 @@
 #include "pilink/pilink_boot.h"
 #include <string.h>
 
-
-#define STM32F405RGT6_APP_SECTOR_NUM 10
-struct flash_sector_s stm32f405_app_sectors[STM32F405RGT6_APP_SECTOR_NUM] = {
-    {.addr = 0x08008000, .size = 16 * 1024},
-    {.addr = 0x0800C000, .size = 16 * 1024},
-    {.addr = 0x08010000, .size = 64 * 1024},
-    {.addr = 0x08020000, .size = 128 * 1024},
-    {.addr = 0x08040000, .size = 128 * 1024},
-    {.addr = 0x08060000, .size = 128 * 1024},
-    {.addr = 0x08080000, .size = 128 * 1024},
-    {.addr = 0x080A0000, .size = 128 * 1024},
-    {.addr = 0x080C0000, .size = 128 * 1024},
-    {.addr = 0x080E0000, .size = 128 * 1024},
-};
-
 void delay_ms(unsigned int x)
 {
   while(x > 0){
@@ -351,17 +336,33 @@ int main(void)
                 break;
             }else{
                 pilink_terminal_puts("Flash device opened when erasing\r\n");
+
+                struct flash_describer_s desc;
+                int ret = lt_dev_ioctl(flash_fd, FLASH_CTRL_GET_DESC, &desc);
+                if (ret < 0 || desc.sectors == NULL) {
+                    pilink_terminal_puts("Error: Failed to get flash layout\r\n");
+                    lt_dev_close(flash_fd);
+                    flash_fd = -1;
+                    main_status.status = PILINK_BOOT_STA_IDLE;
+                    break;
+                }
+
                 bool erased = true;
-                
-                for(int i = 0; i < STM32F405RGT6_APP_SECTOR_NUM; i++){
+                int sector_idx = 0;
+                for(int i = 0; i < desc.sector_num; i++){
+                    if (desc.sectors[i].addr < APP_LOAD_ADDRESS) {
+                        continue;  // 跳过 bootloader 所在的扇区
+                    }
+
                     led2.status = led2.status == 0 ? 1 : 0;
                     char msg[64] = {"Erasing flash sector [0]...\r\n"};
-                    msg[22] = '0' + i;  // 更新 sector 索引
+                    msg[22] = '0' + sector_idx;
                     pilink_terminal_puts(msg);
+                    sector_idx++;
                     delay_ms(100);
                     pilink_transceiver_send(&litos_serial1_transceiver, PILINK_BOOT_STATUS, (unsigned char *)&main_status, sizeof(main_status));
                     pilink_transceiver_send(&litos_serial6_transceiver, PILINK_BOOT_STATUS, (unsigned char *)&main_status, sizeof(main_status));
-                    if (lt_dev_ioctl(flash_fd, FLASH_CTRL_ERASE_SECTOR, &(stm32f405_app_sectors[i])) < 0) {
+                    if (lt_dev_ioctl(flash_fd, FLASH_CTRL_ERASE_SECTOR, &(desc.sectors[i])) < 0) {
                         pilink_terminal_puts("Error: Failed to erase flash\r\n");
                         erased = false;
                         break;

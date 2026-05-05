@@ -121,6 +121,8 @@ enum flash_ioctl_cmd_e {
     FLASH_CTRL_LOCK,                 // 锁定 Flash
     FLASH_CTRL_UNLOCK,               // 解锁 Flash
     FLASH_CTRL_ERASE_ALL,            // 全片擦除
+    FLASH_CTRL_GET_DESC = 0x10,      // 获取 Flash 描述符
+    FLASH_CTRL_GET_APP_ADDR = 0x11,  // 获取应用程序起始地址
 };
 
 #ifdef __cplusplus

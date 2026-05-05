@@ -1,1 +1,1 @@
-export LITOS_CHIP=stm32f405
+export LITOS_CHIP=stm32h743

@@ -65,6 +65,9 @@ void Error_Handler(void);
 
 /* USER CODE BEGIN Private defines */
 
+/* Bootloader 配置 */
+#define APP_LOAD_ADDRESS            0x08008000   /* 应用程序起始地址 */
+
 /* USER CODE END Private defines */
 
 #ifdef __cplusplus
